@@ -67,6 +67,28 @@ class TestDiscoveryH1:
         assert len(fc.published) == n
 
 
+class TestMQTTFlags:
+    async def test_discovery_off_skips_entities_but_keeps_data(self):
+        pub, fc = make_pub()
+        pub.discovery = False
+        await pub.publish_discovery("bot", "Deebot")
+        await pub.publish_room_buttons(
+            "bot", "Deebot", "Deebot OZMO 930",
+            [{"mssid": "1", "name": "Living"}])
+        assert fc.published == []
+        await pub.publish_state_doc("bot", {"status": "idle"})
+        assert fc.published == [("deebot/bot/state", '{"status": "idle"}', True)]
+
+    async def test_publisher_disabled_is_a_noop(self):
+        pub = MqttPublisher("h", 1, enabled=False)
+        await pub.connect()
+        assert pub.client is None
+        await pub.publish_state_doc("bot", {"status": "idle"})
+        await pub.publish_discovery("bot", "Deebot")
+        assert pub.client is None
+        await pub.listen_commands()  # returns immediately, no reconnect loop
+
+
 class TestPublishersH1:
     async def test_stats_and_fw_topics(self):
         pub, fc = make_pub()

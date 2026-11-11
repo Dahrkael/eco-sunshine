@@ -43,10 +43,13 @@ CONSUMABLES = {"brush": "Brush", "sidebrush": "SideBrush",
 
 class MqttPublisher:
     def __init__(self, host: str, port: int = 1883, user: str = "", password: str = "",
-                 base_topic: str = "deebot"):
+                 base_topic: str = "deebot", *, enabled: bool = True,
+                 discovery: bool = True):
         self.host, self.port = host, port
         self.user, self.password = user, password
         self.base = base_topic
+        self.enabled = enabled
+        self.discovery = discovery
         self.client: aiomqtt.Client | None = None
         self.on_command = None  # async cb(slug, action, value)
 
@@ -59,6 +62,9 @@ class MqttPublisher:
         }
 
     async def connect(self) -> None:
+        if not self.enabled:
+            log.info("HA MQTT publisher disabled ([mqtt] enabled=false)")
+            return
         kwargs = {"hostname": self.host, "port": self.port}
         if self.user:
             kwargs["username"] = self.user
@@ -78,7 +84,7 @@ class MqttPublisher:
         log.info("MQTT connected to %s:%s", self.host, self.port)
 
     async def _pub(self, topic: str, payload, retain: bool = True) -> None:
-        if self.client:
+        if self.enabled and self.client:
             if not isinstance(payload, (bytes, bytearray)):
                 payload = str(payload)
             await self.client.publish(topic, payload, retain=retain, qos=0)
@@ -89,7 +95,7 @@ class MqttPublisher:
                                 model_name: str = "Deebot",
                                 fan_speeds: list[str] | None = None,
                                 has_water: bool = False) -> None:
-        if not self.client:
+        if not self.enabled or not self.discovery or not self.client:
             return
         dev = self._device(slug, name, model_name)
         b = f"{self.base}/{slug}"
@@ -279,7 +285,7 @@ class MqttPublisher:
         publish; rooms that disappear just leave a stale button until the
         next restart (acceptable for a rarely-changing set).
         """
-        if not self.client or not rooms:
+        if not self.enabled or not self.discovery or not self.client or not rooms:
             return
         dev = self._device(slug, name, model_name)
         b = f"{self.base}/{slug}"
@@ -326,6 +332,8 @@ class MqttPublisher:
     async def listen_commands(self) -> None:
         """Command loop with reconnection (B16): if mosquitto drops us the
         serve must not die — retries like MqttTransport.listen."""
+        if not self.enabled:
+            return
         delay = 3.0
         while True:
             try:

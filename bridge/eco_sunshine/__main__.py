@@ -269,7 +269,9 @@ def main() -> int:
     p_serve.add_argument("--config", "-c", default=None)
     p_serve.add_argument("--jid", default=None)
     p_serve.add_argument("--mqtt", action="store_true",
-                         help="enable Bumper's MQTT transport (T8+ robots)")
+                         help="enable Bumper's MQTT transport for T8+ robots "
+                              "(this is NOT the HA MQTT discovery switch: see "
+                              "[mqtt] enabled/discovery in the config)")
     p_serve.set_defaults(fn=cmd_serve)
 
     p_pmqtt = sub.add_parser("probe-mqtt", help="test the Bumper broker's MQTT transport")

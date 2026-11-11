@@ -26,7 +26,7 @@ entrypoint, not rewriting them.
 |---|---|---|
 | `mqttserver.py` (MQTTServer + auth plugin) | `eco_sunshine/servers/mqtt.py` | **done (FC)**: embedded `amqtt` broker; the helperbot was REMOVED (MqttTransport replaces it) |
 | `xmppserver.py` | `eco_sunshine/servers/xmpp.py` | **done (FB)**: vendored almost verbatim, registry injected |
-| `confserver.py` (:443/:8007) | `servers/lookup.py` (:8007) + `servers/conf.py` (:443) | lookup **done (FA)**; conf **done (FD)**: the legacy app's login/getAuthCode/user.do against the DeviceRegistry — detail below |
+| `confserver.py` (:443/:8007) | `servers/lookup.py` (:8007) + `servers/conf.py` (:443, and :8007 plain with `servers.http_full_api`) | lookup **done (FA)**; conf **done (FD)**: the legacy app's login/getAuthCode/user.do against the DeviceRegistry. Bumper served the same app on 443 and 8007; `http_full_api` restores the plain 8007 copy for HA's native self-hosted `ecovacs` integration (plus `appsvr/app.do`) |
 | `db.py` (bots/tokens/users) | `eco_sunshine/servers/registry.py` | **done (FB)**: JSON DeviceRegistry next to the state_file (bumper.db dies) |
 | `create_certs` + data/certs | `eco_sunshine/servers/certs.py` | **done (FE)**: CA+cert auto-generated on first boot if missing; existing ones are never touched |
 
@@ -98,6 +98,12 @@ Status by phase (one saga of commits each, `git log --oneline`):
   report; to use it: enable `conf`, publish 443 (commented out in the
   compose) and the Pi-hole DNS already redirects
   `*.ecovacs.com`/`*.ecouser.net`
+- [x] **HA self-hosted (post-FD)** — `servers.http_full_api` mounts the
+  same `ConfServer` on `:8007` plain HTTP (Bumper parity) and adds
+  `/api/appsvr/app.do` → `GetGlobalDeviceList` (required by
+  `deebot-client`/HA). `[mqtt] enabled` / `[mqtt] discovery` let native
+  HA run without duplicate bridge discovery entities. See
+  [`HOME_ASSISTANT.md`](../HOME_ASSISTANT.md).
 
 Compatibility: with everything in `[servers]` off, the bridge remains a
 pure client against an external Bumper (the pre-existing suite keeps

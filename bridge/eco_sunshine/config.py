@@ -21,11 +21,26 @@ class BumperConfig:
 
 @dataclass
 class MQTTConfig:
+    """Bridge's MQTT publisher towards Home Assistant (mosquitto).
+
+    This is NOT the embedded robot broker (``[servers] mqtt``) nor the
+    bridge's eco-ng client (``[bumper_mqtt]``): it is the publisher that
+    creates HA MQTT-discovery entities and consumes the bridge's command
+    topics. Native-HA users (REST on :8007) can switch it off entirely.
+    """
+
     host: str = "localhost"
     port: int = 1883
     user: str = ""
     password: str = ""
     base_topic: str = "deebot"
+    # Master switch: false = do not connect to mosquitto at all (no
+    # discovery, state, map/cards or MQTT commands). The web panel keeps
+    # working. Recommended when using HA's native ecovacs integration.
+    enabled: bool = True
+    # Automatic HA discovery (homeassistant/.../config topics). false
+    # keeps the data topics (if enabled) without creating HA entities.
+    discovery: bool = True
 
 
 @dataclass
@@ -58,6 +73,12 @@ class ServersConfig:
     # :8007 — robot bootstrap (POST lookup.do → XMPP IP). Tiny but
     # essential: the firmware requests it on every boot.
     lookup: bool = False
+    # :8007 plain HTTP — serve the FULL Bumper API there too (lookup +
+    # login/getAuthCode/user.do + appsvr), for external clients such as
+    # Home Assistant's native self-hosted ecovacs integration. When true
+    # this replaces the lookup-only server on ``lookup_port`` (the full
+    # app already mounts /lookup.do). Opt-in: the API has no accounts.
+    http_full_api: bool = False
     # :5223 — XMPP server (930-era robots) — FA/FB
     xmpp: bool = False
     # :8883 — eco-ng MQTT broker — FC

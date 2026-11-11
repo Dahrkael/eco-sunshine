@@ -59,6 +59,7 @@ class Service:
         self.pub = MqttPublisher(
             cfg.mqtt.host, cfg.mqtt.port, cfg.mqtt.user, cfg.mqtt.password,
             cfg.mqtt.base_topic,
+            enabled=cfg.mqtt.enabled, discovery=cfg.mqtt.discovery,
         )
         self.client: BumperXMPPClient | None = None
         self.mqtt_transport = None  # MqttTransport (eco-ng), when enabled
@@ -572,17 +573,21 @@ class Service:
                           "servers disabled for this boot (clients keep "
                           "their external config)")
                 srv.xmpp = srv.mqtt = srv.conf = False
-                if srv.lookup:
+                if srv.lookup and not srv.http_full_api:
                     # do not announce a dead XMPP: without certs there is
                     # no server for lookup to send the robot to
                     log.error("embedded lookup disabled too "
                               "(it would announce a nonexistent XMPP)")
                     srv.lookup = False
+                elif srv.http_full_api:
+                    log.warning("http_full_api stays up on :%d; its "
+                                "/lookup.do will announce a disabled XMPP "
+                                "until the certs are fixed", srv.lookup_port)
 
         # unified bots/clients registry: shared by XMPP (FB), the MQTT
         # broker (FC) and the app conf (FD, GetDeviceList) — persisted
         # next to state_file (if any)
-        if srv.xmpp or srv.mqtt or srv.conf:
+        if srv.xmpp or srv.mqtt or srv.conf or srv.http_full_api:
             from .servers.registry import DeviceRegistry
 
             reg_path = None
@@ -593,7 +598,34 @@ class Service:
             self.registry = DeviceRegistry(persist_path=reg_path)
             self.registry.load()
 
-        if srv.lookup:
+        # :8007 — either the tiny robot lookup or the full Bumper API
+        # (http_full_api). The full ConfServer already mounts lookup.do,
+        # so both modes stay compatible with the robots.
+        if srv.http_full_api:
+            from .servers.conf import ConfServer
+
+            try:
+                http_api = ConfServer(self.registry,
+                                      announce_ip=srv.announce_ip,
+                                      xmpp_port=srv.xmpp_port,
+                                      listen=srv.listen, port=srv.lookup_port,
+                                      server_cert=None, server_key=None)
+                await http_api.start()
+            except Exception:  # noqa: BLE001  (busy port, bad listen…)
+                log.exception("embedded http_full_api (:8007, plain) failed "
+                              "to start — external clients (HA) cannot use "
+                              "the REST API; robots keep failing lookup until "
+                              "fixed")
+            else:
+                self.embedded["http_full_api"] = http_api
+                if srv.lookup:
+                    log.info("http_full_api replaces the lookup-only server "
+                             "on :%d (it includes /lookup.do)", srv.lookup_port)
+                else:
+                    log.warning("http_full_api active with lookup=false: the "
+                                "full API on :%d also serves /lookup.do",
+                                srv.lookup_port)
+        elif srv.lookup:
             from .servers.lookup import LookupServer
 
             try:
@@ -666,20 +698,27 @@ class Service:
         if srv.conf:
             from .servers.conf import ConfServer
 
-            try:
-                conf = ConfServer(self.registry,
-                                  announce_ip=srv.announce_ip,
-                                  xmpp_port=srv.xmpp_port,
-                                  listen=srv.listen, port=srv.conf_port,
-                                  server_cert=srv.server_cert,
-                                  server_key=srv.server_key)
-                await conf.start()
-            except Exception:  # noqa: BLE001  (unreadable certs, 443 busy…)
-                log.exception("embedded conf (:443, app API) failed to "
-                              "start — the app cannot log in against "
-                              "the bridge (the other servers continue)")
+            if srv.conf_port == srv.lookup_port and (
+                    srv.lookup or srv.http_full_api):
+                log.error("servers.conf_port (%d) collides with lookup_port; "
+                          "TLS conf disabled (the plain API keeps the port)",
+                          srv.conf_port)
             else:
-                self.embedded["conf"] = conf
+                try:
+                    conf = ConfServer(self.registry,
+                                      announce_ip=srv.announce_ip,
+                                      xmpp_port=srv.xmpp_port,
+                                      listen=srv.listen, port=srv.conf_port,
+                                      server_cert=srv.server_cert,
+                                      server_key=srv.server_key)
+                    await conf.start()
+                except Exception:  # noqa: BLE001  (unreadable certs, 443 busy…)
+                    log.exception("embedded conf (:%d, app API) failed to "
+                                  "start — the app cannot log in against "
+                                  "the bridge (the other servers continue)",
+                                  srv.conf_port)
+                else:
+                    self.embedded["conf"] = conf
 
     # ---------- main loop ----------
 
@@ -692,11 +731,14 @@ class Service:
                 ca_file=b.ca_file, on_event=self.on_event,
             )
             await self.client.connect()
-            await self.pub.connect()
-            self.pub.on_command = self.on_command
+            if self.pub.enabled:
+                await self.pub.connect()
+                self.pub.on_command = self.on_command
 
-            tasks = [self.client.listen(), self.pub.listen_commands(),
-                     self.poll_loop(), self._map_publisher()]
+            tasks = [self.client.listen(), self.poll_loop(),
+                     self._map_publisher()]
+            if self.pub.enabled:
+                tasks.append(self.pub.listen_commands())
 
             # MQTT transport (eco-ng T8+ robots) — optional. If the broker
             # does not answer at startup we do NOT take down the serve (B5):
@@ -743,9 +785,11 @@ class Service:
                     log.exception("initial adoption of %s failed", jid)
 
             await self.panel.start()
-            log.info("serve up (poll every %ds, panel %s, eco-ng mqtt %s, embedded: %s)",
+            log.info("serve up (poll every %ds, panel %s, ha mqtt %s, "
+                     "eco-ng mqtt %s, embedded: %s)",
                      POLL_SECONDS,
                      f":{self.panel.port}" if self.cfg.servers.panel else "off",
+                     "on" if self.pub.enabled else "off",
                      "on" if bm.enabled else "off",
                      ",".join(self.embedded) or "none")
             await asyncio.gather(*tasks)

@@ -8,6 +8,13 @@ state_file = "/data/state.json"   # persistent pieces+positions (volume ./data/b
 # (configs/bridge.toml) lookup+xmpp+mqtt are on: the bridge IS the server.
 [servers]
 lookup = false             # :8007  robot bootstrap (lookup.do) — FA
+http_full_api = false      # :8007  full Bumper API over PLAIN HTTP
+                           #        (lookup + login/getAuthCode/user.do +
+                           #        appsvr) for external clients such as
+                           #        HA's native self-hosted ecovacs
+                           #        integration. Replaces the lookup-only
+                           #        listener (it includes /lookup.do).
+                           #        Opt-in: the API has no accounts.
 xmpp = false               # :5223  XMPP server, 930-era robots — FB
 mqtt = false               # :8883  eco-ng broker — FC
 conf = false               # :443   legacy Ecovacs app API (FD): login,
@@ -38,6 +45,13 @@ ca_file = "/certs/ca.crt"
 host = "mosquitto"
 port = 1883
 base_topic = "deebot"
+# Bridge's HA publisher (NOT the embedded robot broker):
+#   enabled=false   -> no mosquitto connection at all; use HA's native
+#                      ecovacs integration via http_full_api (no duplicate
+#                      entities, no bridge MQTT/cards)
+#   discovery=false -> keep the data topics but publish no auto-discovery
+enabled = true
+discovery = true
 
 [bumper_mqtt]
 host = "bumper"

@@ -184,12 +184,17 @@ def login_data(apptype: str, country: str, token: str) -> dict:
 
 
 class ConfServer:
-    """The app API on :conf_port (443) — aiohttp over TLS.
+    """The Bumper-compatible API on ``port`` (aiohttp).
+
+    Bumper mounted the same app on :443 (TLS, legacy app) and :8007
+    (plain, robots/HA). The bridge uses this class for both:
+
+    - ``server_cert`` set → TLS listener (legacy app, FD).
+    - ``server_cert`` None → plain HTTP listener (``servers.http_full_api``,
+      native HA self-hosted integration).
 
     - ``registry``: where GetDeviceList's devices come from (the bots
-      registering via XMPP/MQTT — FD's key integration)
-    - no certs → plain (tests only); in serve, ``ServersConfig``'s
-      always arrive
+      registering via XMPP/MQTT).
     """
 
     def __init__(self, registry: DeviceRegistry,
@@ -232,19 +237,24 @@ class ConfServer:
         r.add_route("*", "/v1/global/auth/getAuthCode", self.handle_get_authcode)
         # portal (loginByItToken / device list)
         r.add_route("*", "/api/users/user.do", self.handle_user_do)
+        # EcoVacs Home device list (deebot-client asks for it in parallel
+        # with users/user.do; a 404 aborts HA's setup)
+        r.add_route("*", "/api/appsvr/app.do", self.handle_appsvr_app)
         return app
 
     async def start(self) -> None:
         if not self.announce_ip:
-            log.warning("empty announce_ip: :443's /lookup.do will not be "
-                        "able to announce the XMPP to the robot")
+            log.warning("empty announce_ip: :%d's /lookup.do will not be "
+                        "able to announce the XMPP to the robot", self.port)
         self._runner = web.AppRunner(self._build_app(), access_log=None)
         await self._runner.setup()
         site = web.TCPSite(self._runner, self.listen, self.port,
                            ssl_context=self._ssl_ctx())
         await site.start()
-        log.info("embedded conf at https://%s:%d (Ecovacs app "
-                 "login/getAuthCode/user.do)", self.listen, self.port)
+        scheme = "https" if self.server_cert else "http"
+        log.info("embedded conf at %s://%s:%d (Ecovacs API: lookup, "
+                 "login/getAuthCode/user.do, appsvr)", scheme,
+                 self.listen, self.port)
 
     async def stop(self) -> None:
         if self._runner is not None:
@@ -348,16 +358,9 @@ class ConfServer:
         """
         if request.method == "GET":
             return web.json_response({"result": "fail", "todo": "result"})
-        if request.content_type == "application/x-www-form-urlencoded":
-            try:
-                post: dict = dict(await request.post())
-            except Exception:  # noqa: BLE001  (body broken at transport level)
-                return web.json_response({"result": "fail", "todo": "result"})
-        else:
-            try:
-                post = json.loads(await request.text())
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                post = {}
+        post = await self._parse_body(request)
+        if post is None:
+            return web.json_response({"result": "fail", "todo": "result"})
 
         todo = str(post.get("todo", ""))
         if todo == "FindBest":  # lookup through the portal (old variant)
@@ -377,6 +380,43 @@ class ConfServer:
             return web.json_response({"result": "ok", "todo": "result"})
         # unknown: Bumper replied with an empty body {}
         return web.json_response({})
+
+    async def handle_appsvr_app(self, request: web.Request) -> web.Response:
+        """EcoVacs Home portal (``/api/appsvr/app.do``).
+
+        ``deebot-client`` (HA's native ecovacs integration) asks for
+        ``GetGlobalDeviceList`` in parallel with ``GetDeviceList``; a 404
+        here aborts the whole setup. We return the same registry bots in
+        Bumper's device shape — deebot-client merges both lists by ``did``.
+        """
+        if request.method == "GET":
+            return web.json_response({"result": "fail", "todo": "result"})
+        post = await self._parse_body(request)
+        if post is None:
+            return web.json_response({"result": "fail", "todo": "result"})
+        if str(post.get("todo", "")) == "GetGlobalDeviceList":
+            return web.json_response({
+                "code": 0,
+                "devices": self._devices(),
+                "ret": "ok",
+                "todo": "result",
+            })
+        # Bumper returned fail for unknown appsvr todos
+        return web.json_response({"result": "fail", "todo": "result"})
+
+    @staticmethod
+    async def _parse_body(request: web.Request) -> dict | None:
+        """JSON or form body; ``None`` means malformed at transport level."""
+        if request.content_type == "application/x-www-form-urlencoded":
+            try:
+                return dict(await request.post())
+            except Exception:  # noqa: BLE001  (body broken at transport level)
+                return None
+        try:
+            body = json.loads(await request.text())
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return {}
+        return body if isinstance(body, dict) else {}
 
     def _login_by_it_token(self, post: dict) -> web.Response:
         """loginByItToken: exchanges getAuthCode's authCode for a session.

@@ -17,18 +17,29 @@ class TestServersConfig:
         cfg = ServersConfig()
         assert cfg.lookup is False and cfg.xmpp is False
         assert cfg.mqtt is False and cfg.conf is False
+        assert cfg.http_full_api is False
         assert cfg.panel is True  # native, still on by default
         assert cfg.lookup_port == 8007 and cfg.conf_port == 443
+
+    def test_mqtt_flags_default_on(self):
+        from eco_sunshine.config import MQTTConfig
+
+        cfg = MQTTConfig()
+        assert cfg.enabled is True and cfg.discovery is True
 
     def test_parse_toml(self, tmp_path):
         p = tmp_path / "c.toml"
         p.write_text(
-            '[servers]\nlookup = true\nannounce_ip = "192.168.1.50"\n'
-            'lookup_port = 18007\npanel = false\n')
+            '[servers]\nlookup = true\nhttp_full_api = true\n'
+            'announce_ip = "192.168.1.50"\n'
+            'lookup_port = 18007\npanel = false\n'
+            '[mqtt]\nenabled = false\ndiscovery = false\n')
         cfg = load_config(str(p))
-        assert cfg.servers.lookup and cfg.servers.announce_ip == "192.168.1.50"
+        assert cfg.servers.lookup and cfg.servers.http_full_api
+        assert cfg.servers.announce_ip == "192.168.1.50"
         assert cfg.servers.lookup_port == 18007
         assert cfg.servers.panel is False
+        assert cfg.mqtt.enabled is False and cfg.mqtt.discovery is False
 
     def test_no_section(self, monkeypatch):
         # DEEBOT_ANNOUNCE_IP in the environment could fill announce_ip (FE):

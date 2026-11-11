@@ -7,6 +7,10 @@ Each component lives in its own module and is enabled by its flag in
 - xmpp.py    :5223  XMPP server (930 era)               [FB]
 - mqtt.py    :8883  eco-ng MQTT broker                  [FC]
 - conf.py    :443   Ecovacs app API                     [FD]
+- conf.py    :8007  full API over plain HTTP when
+                    ``servers.http_full_api`` (HA native
+                    ecovacs integration); it replaces the
+                    lookup-only listener and includes /lookup.do
 
 With all off, the bridge behaves as before: a pure client against an
 external Bumper.

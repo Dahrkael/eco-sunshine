@@ -252,6 +252,30 @@ class TestConfServer:
         finally:
             await srv.stop()
 
+    async def test_appsvr_global_device_list(self):
+        """GetGlobalDeviceList: deebot-client/HA asks for it in parallel
+        with GetDeviceList; a 404 aborts the integration setup."""
+        reg = _registry_with_bot()
+        reg.bot_add("SN-T9", "t9-did-0001", "ls1ok3", "res", "eco-ng")
+        srv = ConfServer(reg, listen="127.0.0.1", port=free_port())
+        await srv.start()
+        try:
+            async with ClientSession() as s:
+                base = f"http://127.0.0.1:{srv.port}"
+                async with s.post(f"{base}/api/appsvr/app.do", json={
+                        "userid": "fuid_tmpuser",
+                        "todo": "GetGlobalDeviceList"}) as r:
+                    assert r.status == 200
+                    body = await r.json()
+                assert body["ret"] == "ok" and body["code"] == 0
+                dids = {d["did"] for d in body["devices"]}
+                assert {DID, "t9-did-0001"} <= dids
+                # GET is rejected like Bumper
+                async with s.get(f"{base}/api/appsvr/app.do") as r:
+                    assert (await r.json())["result"] == "fail"
+        finally:
+            await srv.stop()
+
     async def test_get_authcode_global(self):
         """/v1/global/auth/getAuthCode (deviceId in the query, no path)."""
         srv = ConfServer(DeviceRegistry(), listen="127.0.0.1", port=free_port())

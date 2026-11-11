@@ -74,7 +74,8 @@ tip of `main`, `X.Y`/`X.Y.Z` = releases. To build from source instead:
 docker compose -f docker-compose.yml -f compose.build.yml up -d --build
 ```
 
-Ports published: 5223 (XMPP), 8007 (lookup), 8883 (eco-ng MQTT), 8181 (panel).
+Ports published: 5223 (XMPP), 8007 (lookup; full Bumper API when
+`servers.http_full_api`), 8883 (eco-ng MQTT), 8181 (panel).
 Port 443 (the app API) is **commented out** in the compose file:
 publish it only if you enable `servers.conf` — see "Using the Ecovacs app against the bridge".
 
@@ -132,66 +133,27 @@ With the DNS already pointing at the bridge (see above):
   credentials via `rcp.do` (`SetApConfig`) — documented in
   `docs/protocol.md`.
 
-## Home Assistant integration
+## Home Assistant
 
-Pure **MQTT discovery** — no custom component needed. Each robot shows up
-as one device with ~18 entities (vacuum, map camera, consumables, stats,
-firmware, error, per-room clean buttons, water-flow select for mopping
-models, DND/silent switches). Entity ids are derived from the robot's
-**name** (e.g. `vacuum.deebot_ozmo_930`). Full entity table and topic
-contract: `docs/home-assistant.md`.
+There are three supported ways to connect the bridge to HA:
 
-### Optional Lovelace cards (recommended)
+- **MQTT discovery (default)** — the bridge publishes HA entities over
+  mosquitto: vacuum, map camera, consumables, stats, per-room clean
+  buttons, water select and DND/silent switches. No custom component
+  needed.
+- **Native `ecovacs` integration (self-hosted)** — HA talks to the full
+  Bumper-compatible API on `http://<bridge>:8007` and to the embedded
+  MQTT broker on `mqtts://<bridge>:8883`. Enable
+  `servers.http_full_api = true` and, to avoid duplicate entities, set
+  `mqtt.enabled = false`.
+- **Bumper legacy** — run the vendored Bumper under the `legacy`
+  profile and use HA's native integration against it. It cannot run
+  alongside the bridge (same ports).
 
-Three custom cards on top of the entities: a **live map** (canvas with
-animated robot, dock, rooms, virtual walls, no-mop zones), a **control
-card** (start/pause/dock/locate + suction/water selectors + room buttons)
-and a **status card** (battery, totals, firmware, errors). Spanish/English
-following the HA language.
-
-Install (manual copy):
-
-1. Copy the four files from `hass/` in this repo to your HA config:
-   ```
-   cp hass/ecovacs-card-common.js  <ha-config>/www/ecovacs/
-   cp hass/ecovacs-map-card.js     <ha-config>/www/ecovacs/
-   cp hass/ecovacs-control-card.js <ha-config>/www/ecovacs/
-   cp hass/ecovacs-status-card.js  <ha-config>/www/ecovacs/
-   ```
-   (`<ha-config>` = the folder containing `configuration.yaml`; create
-   `www/ecovacs/` if it doesn't exist. `ecovacs-card-common.js` MUST be
-   listed first in the resources.)
-
-2. Add the Lovelace resources (**Settings → Dashboards → ⋮ → Resources**,
-   or in YAML mode):
-   ```yaml
-   resources:
-     - url: /local/ecovacs/ecovacs-card-common.js
-       type: module
-     - url: /local/ecovacs/ecovacs-map-card.js
-       type: module
-     - url: /local/ecovacs/ecovacs-control-card.js
-       type: module
-     - url: /local/ecovacs/ecovacs-status-card.js
-       type: module
-   ```
-
-3. Add the cards to a dashboard — the entity is your `vacuum.*`:
-   ```yaml
-   type: custom:ecovacs-map-card
-   entity: vacuum.deebot_ozmo_930
-   height: 420
-   ```
-   A complete ready-to-paste view lives in `hass/dashboard-example.yaml`.
-
-Notes:
-- The map card subscribes to MQTT over the HA websocket — it needs an
-  **admin user** (HA gates `mqtt/subscribe`).
-- Cards derive the MQTT base topic from the `slug` the bridge reports in
-  the vacuum attributes; if you changed `base_topic` in the bridge config,
-  set `base_topic: <yours>` on the card too.
-- The map appears after the first `map_data` publication (retained) —
-  start a clean once if the map is empty.
+The complete guide — config matrix, native HA setup, DNS for XMPP
+robots, custom Lovelace cards, entity/topic contract, cleanup of
+retained discovery topics and troubleshooting — lives in
+**[HOME_ASSISTANT.md](HOME_ASSISTANT.md)**.
 
 ## Using the Ecovacs app against the bridge (optional)
 

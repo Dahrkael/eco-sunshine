@@ -20,7 +20,7 @@ services:
       DEEBOT_ANNOUNCE_IP: ${BUMPER_ANNOUNCE_IP:?define it in .env — the IP announced to the robots}
     ports:
       - "5223:5223"     # embedded XMPP   <- OZMO 930
-      - "8007:8007"     # lookup.do (robot bootstrap)
+      - "8007:8007"     # lookup.do (robot bootstrap) + full API when http_full_api
       - "8883:8883"     # embedded MQTT broker (eco-ng T8+)
       - "8181:8181"     # bridge web panel
       # Ecovacs app API (FD): uncomment ONLY if you enable

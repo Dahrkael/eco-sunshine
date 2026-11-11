@@ -1,5 +1,10 @@
 # Home Assistant integration (pure MQTT discovery)
 
+> This document is the **MQTT discovery** path (Path A). For the native
+> `ecovacs` self-hosted integration on `:8007`, the Bumper legacy fallback,
+> the config matrix and troubleshooting, see
+> [`HOME_ASSISTANT.md`](../HOME_ASSISTANT.md).
+
 The bridge publishes everything through the **mqtt core integration** — no
 custom component required. Each robot appears as one HA device with all
 its entities; the optional Lovelace cards (below) add the rich UI on top.
